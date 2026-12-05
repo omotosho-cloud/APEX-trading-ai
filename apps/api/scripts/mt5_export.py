@@ -123,7 +123,7 @@ def write_candles(output_dir: Path, target: str, timeframe: str, rates: list[Any
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Read-only MT5 data exporter for APEX")
-    parser.add_argument("--output", type=Path, default=Path(r"C:\\apex-data"))
+    parser.add_argument("--output", type=Path, default=Path(r"C:\apex-data"))
     parser.add_argument("--symbols", nargs="+", default=list(DEFAULT_SYMBOLS))
     parser.add_argument("--timeframes", nargs="+", choices=tuple(TIMEFRAMES), default=["M15", "H1", "H4"])
     parser.add_argument("--bars", type=int, default=3000, help="Completed candles per symbol/timeframe")
