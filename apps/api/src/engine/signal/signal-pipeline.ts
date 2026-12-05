@@ -23,7 +23,42 @@ import type { OHLCV } from "../indicators/indicator-engine.js";
 import type { ExpertOutput } from "../experts/types.js";
 
 const MIN_CANDLES = 210;
+const MIN_M5_CANDLES = 40;
+const MIN_M30_CANDLES = 30;
+const MIN_H1_CANDLES = 20;
+const MIN_H4_CANDLES = 10;
 const CONFIDENCE_THRESHOLD = Number(process.env.SIGNAL_CONFIDENCE_THRESHOLD ?? 50);
+
+const TIMEFRAME_MS: Record<string, number> = {
+  M5: 5 * 60_000,
+  M30: 30 * 60_000,
+  H1: 60 * 60_000,
+  H4: 4 * 60 * 60_000,
+};
+
+const MAX_CLOSED_CANDLE_AGE_MS: Record<string, number> = {
+  M5: 15 * 60_000,
+  M30: 90 * 60_000,
+  H1: 3 * 60 * 60_000,
+  H4: 12 * 60 * 60_000,
+};
+
+function hasFreshClosedCandles(
+  rows: Array<{ time: Date }>,
+  timeframe: string,
+  now = Date.now(),
+): boolean {
+  const latest = rows[0]?.time;
+  const duration = TIMEFRAME_MS[timeframe];
+  const maxAge = MAX_CLOSED_CANDLE_AGE_MS[timeframe];
+
+  if (!latest || !duration || !maxAge) return false;
+
+  // Database timestamps are candle-open times. Add the timeframe duration
+  // before measuring age so a just-closed candle is not treated as stale.
+  const ageSinceClose = now - (latest.getTime() + duration);
+  return ageSinceClose >= -60_000 && ageSinceClose <= maxAge;
+}
 
 export async function runSignalPipeline(
   instrument: string,
@@ -40,6 +75,9 @@ export async function runSignalPipeline(
 
   if (rows.length < MIN_CANDLES) {
     return { fired: false, reason: "insufficient candle data" };
+  }
+  if (!hasFreshClosedCandles(rows, timeframe)) {
+    return { fired: false, reason: `stale or invalid latest ${timeframe} candle` };
   }
 
   const bars: OHLCV[] = rows.reverse().map((r) => ({
@@ -65,11 +103,13 @@ export async function runSignalPipeline(
     volume: parseFloat(r.volume),
   }));
 
-  // ── Fetch H4, D1, M30 bars ────────────────────────────────────────────────
-  // H4:  40 bars = ~7 weeks — the recent leg of H4 price action
-  // D1:  65 bars = ~3 months — "if price has been selling for 3 months" rule
-  // M30: 60 bars = ~30 hours — entry-level context only
-  const [h4Rows, d1Rows, m30Rows] = await Promise.all([
+  // ── Fetch strategy-specific timeframes ───────────────────────────────────
+  // HTF FVG and Pullback POI require M5 entry candles; Multi-TF requires M30.
+  // D1 is optional in the Multi-TF strategy, which falls back to H4 structure.
+  const [m5Rows, h4Rows, d1Rows, m30Rows] = await Promise.all([
+    tsdb.select().from(candles)
+      .where(and(eq(candles.instrument, instrument), eq(candles.timeframe, "M5")))
+      .orderBy(desc(candles.time)).limit(250),
     tsdb.select().from(candles)
       .where(and(eq(candles.instrument, instrument), eq(candles.timeframe, "H4")))
       .orderBy(desc(candles.time)).limit(40),
@@ -87,6 +127,29 @@ export async function runSignalPipeline(
     volume: parseFloat(r.volume),
   });
 
+  if (m5Rows.length < MIN_M5_CANDLES) {
+    return { fired: false, reason: "insufficient M5 candles for entry strategies" };
+  }
+  if (m30Rows.length < MIN_M30_CANDLES) {
+    return { fired: false, reason: "insufficient M30 candles for multi-timeframe strategy" };
+  }
+  if (h1Rows.length < MIN_H1_CANDLES) {
+    return { fired: false, reason: "insufficient H1 candles for structure analysis" };
+  }
+  if (h4Rows.length < MIN_H4_CANDLES) {
+    return { fired: false, reason: "insufficient H4 candles for structure analysis" };
+  }
+
+  if (
+    !hasFreshClosedCandles(m5Rows, "M5") ||
+    !hasFreshClosedCandles(m30Rows, "M30") ||
+    !hasFreshClosedCandles(h1Rows, "H1") ||
+    !hasFreshClosedCandles(h4Rows, "H4")
+  ) {
+    return { fired: false, reason: "stale or invalid required multi-timeframe candle data" };
+  }
+
+  const m5Bars:  OHLCV[] = m5Rows.reverse().map(toOHLCV);
   const h4Bars:  OHLCV[] = h4Rows.reverse().map(toOHLCV);
   const d1Bars:  OHLCV[] = d1Rows.reverse().map(toOHLCV);
   const m30Bars: OHLCV[] = m30Rows.reverse().map(toOHLCV);
@@ -133,9 +196,9 @@ export async function runSignalPipeline(
     technical:    technicalExpert(indicators, regimeResult.regime, currentPrice),
     macro:        macroExpert(instrument, timeframe, indicators, regimeResult.regime),
     quant:        quantVote,
-    htf_fvg:      htfFvgExpert(bars, h1Bars, h4Bars),
+    htf_fvg:      htfFvgExpert(m5Bars, h1Bars, h4Bars),
     multi_tf:     multiTfExpert(m30Bars, h1Bars, h4Bars, d1Bars),
-    pullback_poi: pullbackPoiExpert(bars, h1Bars),
+    pullback_poi: pullbackPoiExpert(m5Bars, h1Bars),
   };
 
   // ── 12-13. CONSENSUS with sanity cap ──────────────────────────────────────
