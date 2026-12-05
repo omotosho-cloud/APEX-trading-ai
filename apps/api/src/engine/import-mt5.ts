@@ -1,11 +1,27 @@
 import "dotenv/config";
 import { tsdb } from "../db/client.js";
 import { candles } from "../db/schema/index.js";
-import { readFileSync, readdirSync, existsSync } from "fs";
-import { join } from "path";
+import { readFileSync, existsSync } from "fs";
+import { basename, join } from "path";
 
-// Default path — override with: MT5_DATA_PATH=C:\your\path pnpm import:mt5
 const DATA_PATH = process.env.MT5_DATA_PATH ?? "C:\\apex-data";
+const SUPPORTED_TIMEFRAMES = new Set(["M15", "H1", "H4"]);
+
+type ManifestSeries = {
+  file: string;
+  count: number;
+  first_candle_utc: string;
+  last_candle_utc: string;
+};
+
+type ExportManifest = {
+  account_mode: string;
+  generated_at_utc: string;
+  symbols: Record<string, {
+    broker_symbol: string;
+    series: Record<string, ManifestSeries>;
+  }>;
+};
 
 type CandleRow = {
   time: Date;
@@ -18,103 +34,161 @@ type CandleRow = {
   volume: string;
 };
 
-function parseCSV(filepath: string, instrument: string, timeframe: string): CandleRow[] {
-  const content = readFileSync(filepath, "utf-8");
-  const lines = content.trim().split("\n");
+function parseAndValidateCSV(
+  filepath: string,
+  instrument: string,
+  timeframe: string,
+  expected: ManifestSeries,
+): CandleRow[] {
+  const content = readFileSync(filepath, "utf-8").replace(/^\uFEFF/, "");
+  const lines = content.split(/\r?\n/).filter((line) => line.length > 0);
 
-  // Skip header
+  if (lines.shift() !== "time,open,high,low,close,volume") {
+    throw new Error("Unexpected CSV header.");
+  }
+
   const rows: CandleRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i]!.trim();
-    if (!line) continue;
+  let previousTime = 0;
 
+  for (const [index, line] of lines.entries()) {
     const parts = line.split(",");
-    if (parts.length < 6) continue;
+    if (parts.length !== 6) {
+      throw new Error(`Malformed CSV row ${index + 2}: expected 6 columns.`);
+    }
 
-    const [timeStr, open, high, low, close, volume] = parts;
-    if (!timeStr || !open || !high || !low || !close) continue;
+    const [timeText, openText, highText, lowText, closeText, volumeText] = parts;
+    if (!timeText || !openText || !highText || !lowText || !closeText || !volumeText) {
+      throw new Error(`Missing value in CSV row ${index + 2}.`);
+    }
 
-    // MT5 exports time as "2024.01.15 09:00" or "2024-01-15 09:00"
-    const normalized = timeStr.replace(/\./g, "-").trim();
-    const time = new Date(normalized);
-    if (isNaN(time.getTime())) continue;
+    const timestamp = Date.parse(timeText);
+    const values = [openText, highText, lowText, closeText, volumeText].map(Number);
+    const [open, high, low, close, volume] = values;
 
+    if (!Number.isFinite(timestamp) || !timeText.endsWith("+00:00") && !timeText.endsWith("Z")) {
+      throw new Error(`Invalid UTC timestamp in CSV row ${index + 2}: ${timeText}`);
+    }
+    if (timestamp <= previousTime) {
+      throw new Error(`Duplicate or out-of-order timestamp in CSV row ${index + 2}.`);
+    }
+    if (values.some((value) => !Number.isFinite(value)) ||
+        open <= 0 || high <= 0 || low <= 0 || close <= 0 || volume < 0) {
+      throw new Error(`Invalid numeric value in CSV row ${index + 2}.`);
+    }
+    if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) {
+      throw new Error(`Invalid OHLC relationship in CSV row ${index + 2}.`);
+    }
+
+    previousTime = timestamp;
     rows.push({
-      time,
+      time: new Date(timestamp),
       instrument,
       timeframe,
-      open:   parseFloat(open).toString(),
-      high:   parseFloat(high).toString(),
-      low:    parseFloat(low).toString(),
-      close:  parseFloat(close).toString(),
-      volume: parseFloat(volume ?? "0").toString(),
+      open: open.toString(),
+      high: high.toString(),
+      low: low.toString(),
+      close: close.toString(),
+      volume: volume.toString(),
     });
+  }
+
+  if (rows.length !== expected.count) {
+    throw new Error(`Manifest expects ${expected.count} rows but CSV contains ${rows.length}.`);
+  }
+
+  const first = rows[0]?.time.toISOString();
+  const last = rows.at(-1)?.time.toISOString();
+  if (
+    first !== new Date(expected.first_candle_utc).toISOString() ||
+    last !== new Date(expected.last_candle_utc).toISOString()
+  ) {
+    throw new Error("CSV first/last timestamps do not match the export manifest.");
   }
 
   return rows;
 }
 
-async function insertRows(rows: CandleRow[]) {
+async function insertRows(rows: CandleRow[]): Promise<number> {
   const CHUNK = 500;
+  let inserted = 0;
+
   for (let i = 0; i < rows.length; i += CHUNK) {
-    await tsdb
+    const result = await tsdb
       .insert(candles)
       .values(rows.slice(i, i + CHUNK))
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ time: candles.time });
+    inserted += result.length;
   }
+
+  return inserted;
 }
 
 async function run() {
   if (!existsSync(DATA_PATH)) {
-    console.error(`\n❌ Data path not found: ${DATA_PATH}`);
-    console.error(`   Run the MT5 export script first, or set MT5_DATA_PATH env var\n`);
-    process.exit(1);
+    throw new Error(`Data path not found: ${DATA_PATH}. Run the MT5 exporter first.`);
   }
 
-  const files = readdirSync(DATA_PATH).filter((f) => f.endsWith(".csv"));
-
-  if (files.length === 0) {
-    console.error(`\n❌ No CSV files found in: ${DATA_PATH}\n`);
-    process.exit(1);
+  const manifestPath = join(DATA_PATH, "mt5_export_manifest.json");
+  if (!existsSync(manifestPath)) {
+    throw new Error(`Export manifest not found: ${manifestPath}. Refusing to scan CSV files without a manifest.`);
   }
 
-  console.log(`\n╔══════════════════════════════════════════════╗`);
-  console.log(`║       APEX — MT5 Historical Import          ║`);
-  console.log(`╚══════════════════════════════════════════════╝`);
-  console.log(`\n  Source: ${DATA_PATH}`);
-  console.log(`  Files found: ${files.length}\n`);
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as ExportManifest;
+  if (manifest.account_mode !== "demo") {
+    throw new Error("Safety stop: the MT5 export manifest is not marked as a demo account.");
+  }
+  if (!manifest.generated_at_utc || !manifest.symbols || Object.keys(manifest.symbols).length === 0) {
+    throw new Error("Export manifest is missing its generation time or symbol series.");
+  }
 
-  let totalCandles = 0;
+  console.log("\nAPEX — MT5 manifest-verified historical import");
+  console.log(`Source: ${DATA_PATH}`);
+  console.log(`Manifest generated: ${manifest.generated_at_utc}`);
 
-  for (const file of files.sort()) {
-    // Expect filename format: EURUSD_H4.csv
-    const name = file.replace(".csv", "");
-    const parts = name.split("_");
-    if (parts.length < 2) {
-      console.log(`  ⚠️  Skipping unrecognised filename: ${file}`);
-      continue;
+  // Validate every manifest-listed file before writing any rows to the database.
+  const pending: CandleRow[][] = [];
+  for (const [rawInstrument, symbol] of Object.entries(manifest.symbols)) {
+    const instrument = rawInstrument.toUpperCase();
+    if (!/^[A-Z0-9]{1,12}$/.test(instrument) || !symbol.series) {
+      throw new Error(`Invalid instrument entry in manifest: ${rawInstrument}`);
     }
 
-    const instrument = parts[0]!.toUpperCase();
-    const timeframe  = parts[1]!.toUpperCase();
+    for (const [rawTimeframe, summary] of Object.entries(symbol.series)) {
+      const timeframe = rawTimeframe.toUpperCase();
+      if (!SUPPORTED_TIMEFRAMES.has(timeframe)) {
+        throw new Error(`Unsupported MT5 timeframe in manifest: ${timeframe}`);
+      }
+      if (!summary.file || basename(summary.file) !== summary.file || !Number.isInteger(summary.count) || summary.count <= 0) {
+        throw new Error(`Invalid file metadata for ${instrument} ${timeframe}.`);
+      }
 
-    process.stdout.write(`  ${instrument.padEnd(10)} ${timeframe.padEnd(4)} ... `);
+      const filepath = join(DATA_PATH, summary.file);
+      if (!existsSync(filepath)) {
+        throw new Error(`Manifest-listed CSV is missing: ${filepath}`);
+      }
 
-    try {
-      const rows = parseCSV(join(DATA_PATH, file), instrument, timeframe);
-      if (rows.length === 0) { console.log("0 rows parsed — check CSV format"); continue; }
-
-      await insertRows(rows);
-      totalCandles += rows.length;
-      console.log(`${rows.length.toLocaleString()} candles  (${rows[0]!.time.toISOString().slice(0,10)} → ${rows[rows.length-1]!.time.toISOString().slice(0,10)})`);
-    } catch (err) {
-      console.error(`FAILED — ${err instanceof Error ? err.message : err}`);
+      const rows = parseAndValidateCSV(filepath, instrument, timeframe, summary);
+      pending.push(rows);
+      console.log(`  Validated ${instrument.padEnd(8)} ${timeframe.padEnd(4)} ${rows.length.toLocaleString()} candles`);
     }
   }
 
-  console.log(`\n  ✅ Import complete. Total candles written: ${totalCandles.toLocaleString()}`);
-  console.log(`  Run 'pnpm check:data' to verify, then 'pnpm backtest:live'\n`);
-  process.exit(0);
+  let parsed = 0;
+  let inserted = 0;
+  for (const rows of pending) {
+    const count = await insertRows(rows);
+    parsed += rows.length;
+    inserted += count;
+    const first = rows[0]!.time.toISOString().slice(0, 10);
+    const last = rows.at(-1)!.time.toISOString().slice(0, 10);
+    console.log(`  Imported ${rows[0]!.instrument.padEnd(8)} ${rows[0]!.timeframe.padEnd(4)} parsed=${rows.length} inserted=${count} (${first} → ${last})`);
+  }
+
+  console.log(`\nImport finished. Parsed: ${parsed.toLocaleString()} | Newly inserted: ${inserted.toLocaleString()} | Existing/skipped: ${(parsed - inserted).toLocaleString()}\n`);
 }
 
-run().catch((err) => { console.error("Import failed:", err); process.exit(1); });
+run().catch((error) => {
+  console.error("\nMT5 import failed:", error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});
