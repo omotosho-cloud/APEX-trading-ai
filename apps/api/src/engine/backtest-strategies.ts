@@ -113,6 +113,24 @@ async function loadBars(
   }));
 }
 
+// Load bars with M15 fallback when M5 is not available
+async function loadBarsWithFallback(
+  instrument: string,
+  timeframe:  string,
+  limit:      number,
+): Promise<{ bars: (OHLCV & { time: Date })[]; usedTf: string }> {
+  const bars = await loadBars(instrument, timeframe, limit);
+  if (bars.length >= WARMUP_BARS) return { bars, usedTf: timeframe };
+
+  // M5 not available — try M15
+  if (timeframe === "M5") {
+    const m15 = await loadBars(instrument, "M15", limit);
+    if (m15.length >= WARMUP_BARS) return { bars: m15, usedTf: "M15" };
+  }
+
+  return { bars, usedTf: timeframe };
+}
+
 // Slice HTF bars up to a given M5 bar time (prevents look-ahead bias)
 function htfSlice(
   htfBars: (OHLCV & { time: Date })[],
@@ -233,13 +251,15 @@ async function backtestHtfFvg(
   instrument: string,
   oosSplit:   Date,
 ): Promise<Trade[]> {
-  const [m5, h1, h4] = await Promise.all([
-    loadBars(instrument, "M5",  50_000),
-    loadBars(instrument, "H1",   5_000),
-    loadBars(instrument, "H4",   3_000),
+  const [{ bars: m5, usedTf }, h1raw, h4raw] = await Promise.all([
+    loadBarsWithFallback(instrument, "M5", 50_000),
+    loadBars(instrument, "H1",  5_000),
+    loadBars(instrument, "H4",  3_000),
   ]);
+  const h1 = h1raw; const h4 = h4raw;
 
   if (m5.length < WARMUP_BARS + MAX_TRADE_BARS) return [];
+  if (usedTf !== "M5") console.log(`    (using ${usedTf} as M5 fallback)`);
 
   const trades: Trade[] = [];
   let lastSignalBar = -COOLDOWN_BARS - 1;
@@ -249,8 +269,8 @@ async function backtestHtfFvg(
 
     const barTime  = m5[i]!.time;
     const m5Window = m5.slice(Math.max(0, i - 250), i + 1);
-    const h1Window = htfSlice(h1, barTime, 80);   // 80 H1 bars = ~3 days
-    const h4Window = htfSlice(h4, barTime, 40);   // 40 H4 bars = ~7 weeks
+    const h1Window = htfSlice(h1, barTime, 80);
+    const h4Window = htfSlice(h4, barTime, 40);
 
     const result = evaluateHtfFvgStrategy(m5Window, h1Window, h4Window);
     if (!result.valid) continue;
@@ -331,12 +351,14 @@ async function backtestPullback(
   instrument: string,
   oosSplit:   Date,
 ): Promise<Trade[]> {
-  const [m5, h1] = await Promise.all([
-    loadBars(instrument, "M5",  50_000),
-    loadBars(instrument, "H1",   5_000),
+  const [{ bars: m5, usedTf }, h1raw] = await Promise.all([
+    loadBarsWithFallback(instrument, "M5", 50_000),
+    loadBars(instrument, "H1", 5_000),
   ]);
+  const h1 = h1raw;
 
   if (m5.length < WARMUP_BARS + MAX_TRADE_BARS) return [];
+  if (usedTf !== "M5") console.log(`    (using ${usedTf} as M5 fallback)`);
 
   const trades: Trade[] = [];
   let lastSignalBar = -COOLDOWN_BARS - 1;
@@ -346,7 +368,7 @@ async function backtestPullback(
 
     const barTime   = m5[i]!.time;
     const m5Window  = m5.slice(Math.max(0, i - 100), i + 1);
-    const h1Window  = htfSlice(h1, barTime, 30);   // 30 H1 bars = recent leg only
+    const h1Window  = htfSlice(h1, barTime, 30);
 
     const result = evaluatePullbackPoiStrategy(m5Window, h1Window);
     if (!result.valid) continue;
@@ -356,7 +378,7 @@ async function backtestPullback(
 
     trades.push({
       instrument, direction, entryPrice, slPrice, tpPrice, rrRatio,
-      h1Confirms: ltfConfirmed, // reuse field to track LTF confirmation quality
+      h1Confirms: ltfConfirmed,
       outcome:   sim.outcome,
       pnlR:      sim.pnlR,
       barsHeld:  sim.barsHeld,
@@ -452,20 +474,23 @@ async function run() {
   const allTrades: Trade[] = [];
 
   for (const inst of instruments) {
-    // Check data availability
-    const sampleBars = await loadBars(inst, "M5", WARMUP_BARS + 10);
+    // Check data availability — M5 preferred, M15 accepted as fallback
+    const { bars: sampleBars, usedTf: sampleTf } = await loadBarsWithFallback(inst, "M5", WARMUP_BARS + 10);
     if (sampleBars.length < WARMUP_BARS) {
-      console.log(`  ${inst.padEnd(14)} no M5 data — run: pnpm import:dukascopy (or pnpm import:historical)`);
+      console.log(`  ${inst.padEnd(14)} no M5/M15 data — run: pnpm import:dukascopy (or pnpm import:historical)`);
       continue;
+    }
+    if (sampleTf !== "M5") {
+      console.log(`  ${inst.padEnd(14)} using ${sampleTf} as M5 fallback`);
     }
 
     // Auto-adjust OOS split if data starts after the default
     const dataStart   = sampleBars[0]!.time;
     let oosSplit = defaultOosSplit;
     if (oosSplit <= dataStart) {
-      const allM5   = await loadBars(inst, "M5", 50_000);
-      const dataEnd = allM5[allM5.length - 1]!.time;
-      const rangeMs = dataEnd.getTime() - dataStart.getTime();
+      const allEntry = await loadBarsWithFallback(inst, "M5", 50_000);
+      const dataEnd  = allEntry.bars[allEntry.bars.length - 1]!.time;
+      const rangeMs  = dataEnd.getTime() - dataStart.getTime();
       oosSplit = new Date(dataStart.getTime() + rangeMs * 0.7);
       console.log(`  ${inst.padEnd(14)} data from ${dataStart.toISOString().slice(0,10)} — OOS split → ${oosSplit.toISOString().slice(0,10)}`);
     }

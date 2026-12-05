@@ -368,8 +368,9 @@ async function run() {
   console.log(`\n  ✅ Import complete.`);
   console.log(`  Total candles written: ${grandTotal.toLocaleString()}`);
   console.log(`\n  Next steps:`);
-  console.log(`    pnpm backtest:ema-scalp  --instrument R_75`);
-  console.log(`    pnpm backtest:ema-flip   --instrument R_75\n`);
+  console.log(`    pnpm backtest:htf-fvg   --instrument R_75`);
+  console.log(`    pnpm backtest:multi-tf  --instrument R_75`);
+  console.log(`    pnpm backtest:pullback  --instrument R_75\n`);
 
   process.exit(0);
 }

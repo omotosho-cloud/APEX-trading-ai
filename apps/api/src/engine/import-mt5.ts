@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { tsdb } from "../db/client.js";
 import { candles } from "../db/schema/index.js";
+import { sql } from "drizzle-orm";
 import { readFileSync, readdirSync, existsSync } from "fs";
 import { join } from "path";
 
@@ -20,7 +21,8 @@ type CandleRow = {
 
 function parseCSV(filepath: string, instrument: string, timeframe: string): CandleRow[] {
   const content = readFileSync(filepath, "utf-8");
-  const lines = content.trim().split("\n");
+  // Normalise Windows line endings
+  const lines = content.replace(/\r/g, "").trim().split("\n");
 
   // Skip header
   const rows: CandleRow[] = [];
@@ -28,14 +30,17 @@ function parseCSV(filepath: string, instrument: string, timeframe: string): Cand
     const line = lines[i]!.trim();
     if (!line) continue;
 
-    const parts = line.split(",");
+    // MT5 exports with comma or semicolon separators
+    const sep   = line.includes(";") ? ";" : ",";
+    const parts = line.split(sep);
     if (parts.length < 6) continue;
 
     const [timeStr, open, high, low, close, volume] = parts;
     if (!timeStr || !open || !high || !low || !close) continue;
 
-    // MT5 exports time as "2024.01.15 09:00" or "2024-01-15 09:00"
-    const normalized = timeStr.replace(/\./g, "-").trim();
+    // MT5 exports time as "2024.01.15 09:00" — convert dots to dashes
+    // and add T separator so Date constructor parses it correctly
+    const normalized = timeStr.trim().replace(/\./g, "-").replace(" ", "T");
     const time = new Date(normalized);
     if (isNaN(time.getTime())) continue;
 
@@ -43,11 +48,11 @@ function parseCSV(filepath: string, instrument: string, timeframe: string): Cand
       time,
       instrument,
       timeframe,
-      open:   parseFloat(open).toString(),
-      high:   parseFloat(high).toString(),
-      low:    parseFloat(low).toString(),
-      close:  parseFloat(close).toString(),
-      volume: parseFloat(volume ?? "0").toString(),
+      open:   parseFloat(open.trim()).toString(),
+      high:   parseFloat(high.trim()).toString(),
+      low:    parseFloat(low.trim()).toString(),
+      close:  parseFloat(close.trim()).toString(),
+      volume: parseFloat((volume ?? "0").trim()).toString(),
     });
   }
 
@@ -55,12 +60,29 @@ function parseCSV(filepath: string, instrument: string, timeframe: string): Cand
 }
 
 async function insertRows(rows: CandleRow[]) {
-  const CHUNK = 500;
+  const CHUNK = 200; // smaller chunks = shorter-lived connections
+  const MAX_RETRIES = 5;
+  const RETRY_DELAY_MS = 3_000;
+
   for (let i = 0; i < rows.length; i += CHUNK) {
-    await tsdb
-      .insert(candles)
-      .values(rows.slice(i, i + CHUNK))
-      .onConflictDoNothing();
+    const batch = rows.slice(i, i + CHUNK);
+    let attempt = 0;
+
+    while (true) {
+      try {
+        await tsdb
+          .insert(candles)
+          .values(batch)
+          .onConflictDoNothing();
+        break; // success — move to next chunk
+      } catch (err) {
+        attempt++;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (attempt >= MAX_RETRIES) throw new Error(`chunk ${i}–${i + CHUNK} failed after ${MAX_RETRIES} retries: ${msg}`);
+        // Brief pause before retry — gives Neon time to recover
+        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS * attempt));
+      }
+    }
   }
 }
 
@@ -104,9 +126,29 @@ async function run() {
       const rows = parseCSV(join(DATA_PATH, file), instrument, timeframe);
       if (rows.length === 0) { console.log("0 rows parsed — check CSV format"); continue; }
 
-      await insertRows(rows);
-      totalCandles += rows.length;
-      console.log(`${rows.length.toLocaleString()} candles  (${rows[0]!.time.toISOString().slice(0,10)} → ${rows[rows.length-1]!.time.toISOString().slice(0,10)})`);
+      // Resume: skip rows already in DB (find last inserted time)
+      const existing = await tsdb
+        .select({ maxTime: sql<string>`MAX(time)` })
+        .from(candles)
+        .where(sql`instrument = ${instrument} AND timeframe = ${timeframe}`);
+
+      const lastTime = existing[0]?.maxTime ? new Date(existing[0].maxTime) : null;
+      const toInsert = lastTime
+        ? rows.filter((r) => r.time > lastTime)
+        : rows;
+
+      if (toInsert.length === 0) {
+        console.log(`already up to date (${rows.length.toLocaleString()} rows in DB)`);
+        continue;
+      }
+
+      if (lastTime) {
+        process.stdout.write(`(resuming from ${lastTime.toISOString().slice(0,10)}, ${toInsert.length.toLocaleString()} new rows) `);
+      }
+
+      await insertRows(toInsert);
+      totalCandles += toInsert.length;
+      console.log(`${toInsert.length.toLocaleString()} candles  (${toInsert[0]!.time.toISOString().slice(0,10)} → ${toInsert[toInsert.length-1]!.time.toISOString().slice(0,10)})`);
     } catch (err) {
       console.error(`FAILED — ${err instanceof Error ? err.message : err}`);
     }

@@ -1,33 +1,33 @@
 const FEATURES = [
   {
-    icon: "⚡",
-    title: "Real-time signals",
-    desc: "Generated on every M5 candle close across 15 instruments and 7 timeframes — 105 signal slots updated continuously.",
+    icon: "📐",
+    title: "HTF Structure Analysis",
+    desc: "H4 defines the real trend. Higher Highs + Higher Lows = bullish. Lower Lows + Lower Highs = bearish. Only trades in the direction of H4 structure are taken.",
+  },
+  {
+    icon: "💧",
+    title: "Liquidity Sweep Detection",
+    desc: "M5 breaks against H4 trend are identified as stop hunts, not real reversals. Price sweeping below a swing low in a bullish H4 structure is a buy opportunity.",
+  },
+  {
+    icon: "⚖️",
+    title: "Fair Value Gap Entry",
+    desc: "After a liquidity sweep, the impulse candle leaves an imbalance (FVG). Entry is triggered when price returns to fill the gap — a high-probability continuation setup.",
   },
   {
     icon: "🧠",
     title: "Mixture-of-Experts AI",
-    desc: "6 expert agents vote in parallel — Technical, Smart Money, Sentiment, Macro, Quant, and a Sanity Check validator.",
-  },
-  {
-    icon: "📊",
-    title: "Regime classification",
-    desc: "5-pillar regime engine (ADX, Hurst, ATR ratio, BB bandwidth, price structure) classifies trending, ranging, breakout, and volatile markets.",
-  },
-  {
-    icon: "🎯",
-    title: "Precise TP/SL levels",
-    desc: "ATR-based entry, stop loss, and three take-profit targets with slippage-adjusted R:R. Minimum 1:1.5 R:R enforced before any signal fires.",
+    desc: "6 expert agents vote in parallel — HTF FVG (40% weight), Technical, Smart Money, Macro, Quant, and Sentiment. Signal only fires when consensus is reached.",
   },
   {
     icon: "🛡️",
-    title: "NewsGuard protection",
-    desc: "Automatically suppresses signals 30 minutes before and after high-impact events — NFP, CPI, FOMC, GDP, Central Bank decisions.",
+    title: "NewsGuard Protection",
+    desc: "Automatically suppresses signals 30 minutes before and after high-impact events — NFP, CPI, FOMC, GDP, Central Bank decisions. Protects against news volatility spikes.",
   },
   {
     icon: "📱",
-    title: "Telegram alerts",
-    desc: "Instant signal alerts to your Telegram for high-confidence signals (≥70%). Full TP/SL levels in every message.",
+    title: "Telegram Alerts",
+    desc: "Instant signal alerts to your Telegram for high-confidence setups (≥70%). Full entry, SL, TP levels, R:R ratio, and AI narrative in every message.",
   },
 ];
 
@@ -36,11 +36,11 @@ export default function LandingFeatures() {
     <section id="features" className="mx-auto max-w-6xl px-4 pb-24">
       <div className="text-center mb-12">
         <h2 className="text-3xl font-bold text-text-primary mb-3">
-          Everything you need to trade with edge
+          Institutional logic. Retail access.
         </h2>
         <p className="text-text-secondary max-w-xl mx-auto">
-          APEX is not a simple indicator. It&apos;s a full AI signal system that adapts to market
-          conditions in real time.
+          APEX reads markets the way institutions do — structure, liquidity, and imbalance —
+          then delivers actionable signals across 26 forex pairs.
         </p>
       </div>
 

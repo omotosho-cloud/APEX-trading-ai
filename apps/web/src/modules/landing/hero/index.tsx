@@ -16,19 +16,19 @@ export default function LandingHero() {
       <div className="relative mx-auto max-w-6xl px-4 pt-24 pb-20 text-center">
         <div className="inline-flex items-center gap-2 bg-surface-card border border-surface-border rounded-full px-3 py-1 text-xs text-text-secondary mb-6">
           <span className="h-1.5 w-1.5 rounded-full bg-signal-buy animate-pulse-slow" />
-          Live signals across 15 instruments × 7 timeframes
+          Live signals — 26 forex pairs · Majors &amp; Minors
         </div>
 
         <h1 className="text-4xl md:text-6xl font-bold tracking-tight mb-6 leading-tight">
-          AI-Powered Trading Signals
+          AI-Powered Forex Signals
           <br />
           <span className="text-primary">Built for Serious Traders</span>
         </h1>
 
         <p className="text-text-secondary text-lg max-w-2xl mx-auto mb-10 leading-relaxed">
-          APEX uses a Mixture-of-Experts AI system to classify market regimes and generate
-          high-confidence signals across forex and crypto — with full TP/SL levels, R:R ratios,
-          and AI narrative in real time.
+          APEX uses a Mixture-of-Experts AI system with HTF structure analysis, liquidity sweep
+          detection, and Fair Value Gap entries — across all major and minor forex pairs, with
+          full TP/SL levels, R:R ratios, and AI narrative in real time.
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4">

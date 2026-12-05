@@ -5,6 +5,15 @@ const API_KEY = process.env.TWELVE_DATA_API_KEY;
 
 if (!API_KEY) throw new Error("TWELVE_DATA_API_KEY is required");
 
+// Node v24 Windows DNS workaround — use pre-resolved IP from resolve-db-hosts.ts
+// preload if available, falling back to hostname. Pass the original hostname as
+// the Host header so Twelve Data's CDN routes correctly.
+const RESOLVED_IP = process.env["RESOLVED_HOST_API_TWELVEDATA_COM"];
+const EFFECTIVE_BASE = RESOLVED_IP
+  ? `https://${RESOLVED_IP}`
+  : BASE_URL;
+const HOST_HEADER = RESOLVED_IP ? { Host: "api.twelvedata.com" } : {};
+
 export type TwelveDataCandle = {
   datetime: string;
   open: string;
@@ -47,7 +56,13 @@ export async function fetchTimeSeries(
   if (startDate) params["start_date"] = startDate;
   if (endDate)   params["end_date"]   = endDate;
 
-  const { data } = await axios.get<TimeSeriesResponse>(`${BASE_URL}/time_series`, { params });
+  const { data } = await axios.get<TimeSeriesResponse>(`${EFFECTIVE_BASE}/time_series`, {
+    params,
+    headers: { ...HOST_HEADER },
+    httpsAgent: RESOLVED_IP
+      ? new (await import("https")).Agent({ servername: "api.twelvedata.com" })
+      : undefined,
+  });
 
   if (data.status === "error") {
     throw new Error(`Twelve Data error for ${symbol} ${interval}: ${JSON.stringify(data)}`);

@@ -3,32 +3,29 @@ import PairRow from "./pair-row";
 const DISCLAIMER =
   "APEX signals are for informational and educational purposes only. They do not constitute financial advice. Trading involves substantial risk of loss. Past performance does not guarantee future results.";
 
-const FOREX_PAIRS = [
-  { pair: "EUR/USD", dir: "BUY",  conf: 74 },
-  { pair: "GBP/USD", dir: "SELL", conf: 68 },
-  { pair: "USD/JPY", dir: "BUY",  conf: 71 },
-  { pair: "AUD/USD", dir: "SELL", conf: 63 },
-  { pair: "USD/CAD", dir: "BUY",  conf: 66 },
+const SYNTHETIC_PAIRS = [
+  { pair: "EUR/USD", dir: "BUY",  conf: 82 },
+  { pair: "GBP/USD", dir: "BUY",  conf: 76 },
+  { pair: "USD/JPY", dir: "SELL", conf: 74 },
+  { pair: "GBP/JPY", dir: "BUY",  conf: 71 },
+  { pair: "EUR/GBP", dir: "SELL", conf: 68 },
 ];
 
-const CRYPTO_PAIRS = [
-  { pair: "BTC/USDT", dir: "BUY",  conf: 79 },
-  { pair: "ETH/USDT", dir: "BUY",  conf: 72 },
-  { pair: "SOL/USDT", dir: "SELL", conf: 61 },
+const FOREX_PAIRS = [
+  { pair: "AUD/USD", dir: "BUY",  conf: 65 },
+  { pair: "USD/CAD", dir: "SELL", conf: 63 },
 ];
 
 const SIGNAL_LEVELS = [
   { label: "Entry zone", value: "1.08520", sub: "at market" },
-  { label: "Stop loss",  value: "1.08340", sub: "1.5× ATR" },
-  { label: "TP1 (50%)",  value: "1.08700", sub: "move SL to BE" },
-  { label: "TP2 (30%)",  value: "1.08880", sub: "R:R 1:2.0" },
-  { label: "TP3 (20%)",  value: "1.09160", sub: "runner" },
+  { label: "Stop loss",  value: "1.08340", sub: "below FVG" },
+  { label: "TP1 (1.5R)", value: "1.08790", sub: "swing high" },
 ];
 
 const EXPERT_VOTES = [
-  { name: "Technical",   val: 81 },
-  { name: "Smart Money", val: 74 },
-  { name: "Macro",       val: 62 },
+  { name: "HTF + FVG",   val: 85 },
+  { name: "Technical",   val: 74 },
+  { name: "Smart Money", val: 71 },
 ];
 
 export default function LandingSignalPreview() {
@@ -50,10 +47,10 @@ export default function LandingSignalPreview() {
         <div className="grid md:grid-cols-2 gap-0 divide-y md:divide-y-0 md:divide-x divide-surface-border">
           {/* Pair list */}
           <div className="p-4 space-y-1">
-            <p className="text-xs text-text-muted uppercase tracking-widest mb-3">Forex</p>
+            <p className="text-xs text-text-muted uppercase tracking-widest mb-3">Major Pairs</p>
+            {SYNTHETIC_PAIRS.map((r) => <PairRow key={r.pair} {...r} />)}
+            <p className="text-xs text-text-muted uppercase tracking-widest mt-4 mb-3">Minor Pairs</p>
             {FOREX_PAIRS.map((r) => <PairRow key={r.pair} {...r} />)}
-            <p className="text-xs text-text-muted uppercase tracking-widest mt-4 mb-3">Crypto</p>
-            {CRYPTO_PAIRS.map((r) => <PairRow key={r.pair} {...r} />)}
           </div>
 
           {/* Sample signal card */}
@@ -61,7 +58,7 @@ export default function LandingSignalPreview() {
             <div className="flex items-start justify-between mb-3">
               <div>
                 <p className="font-bold text-text-primary">EUR/USD</p>
-                <p className="text-xs text-text-muted">Swing · H4 · Trending regime</p>
+                <p className="text-xs text-text-muted">HTF FVG · M5 · H4 bullish</p>
               </div>
               <span className="bg-signal-buy/10 text-signal-buy text-xs font-bold px-2.5 py-1 rounded-lg">
                 BUY
@@ -102,8 +99,9 @@ export default function LandingSignalPreview() {
             </div>
 
             <p className="text-xs text-text-muted mt-3 leading-relaxed border-t border-surface-border pt-3">
-              EUR/USD in confirmed uptrend. ADX 31, Hurst 0.61. Pullback to EMA20 complete.
-              Targeting measured move extension.
+              EUR/USD H4 bullish structure confirmed with HH+HL sequence. M5 liquidity sweep
+              below recent swing low followed by a Fair Value Gap. Price returned into FVG —
+              high-probability continuation entry targeting internal range liquidity.
             </p>
           </div>
         </div>

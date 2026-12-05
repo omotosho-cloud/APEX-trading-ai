@@ -9,9 +9,15 @@
     "test": "turbo run test",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "backtest:comprehensive": "pnpm --filter @apex/api backtest:comprehensive",
-    "backtest": "pnpm --filter @apex/api backtest",
     "backtest:analyze": "pnpm --filter @apex/api analyze-backtest",
-    "backtest:compare": "pnpm --filter @apex/api compare-backtest"
+    "backtest:compare": "pnpm --filter @apex/api compare-backtest",
+    "backtest:htf-fvg": "pnpm --filter @apex/api backtest:htf-fvg",
+    "backtest:multi-tf": "pnpm --filter @apex/api backtest:multi-tf",
+    "backtest:pullback": "pnpm --filter @apex/api backtest:pullback",
+    "import:deriv": "pnpm --filter @apex/api import:deriv",
+    "import:nexus": "pnpm --filter @apex/api import:nexus",
+    "import:dukascopy": "pnpm --filter @apex/api import:dukascopy",
+    "import:historical": "pnpm --filter @apex/api import:historical"
   },
   "devDependencies": {
     "turbo": "^2.3.3",
