@@ -63,7 +63,11 @@ function parseAndValidateCSV(
 
     const timestamp = Date.parse(timeText);
     const values = [openText, highText, lowText, closeText, volumeText].map(Number);
-    const [open, high, low, close, volume] = values;
+    const open = values[0]!;
+    const high = values[1]!;
+    const low = values[2]!;
+    const close = values[3]!;
+    const volume = values[4]!;
 
     if (!Number.isFinite(timestamp) || !timeText.endsWith("+00:00") && !timeText.endsWith("Z")) {
       throw new Error(`Invalid UTC timestamp in CSV row ${index + 2}: ${timeText}`);
