@@ -97,6 +97,7 @@ export async function runSignalPipeline(
     .orderBy(desc(candles.time))
     .limit(80);
 
+  const h1IsFresh = hasFreshClosedCandles(h1Rows, "H1");
   const h1Bars: OHLCV[] = h1Rows.reverse().map((r) => ({
     open: parseFloat(r.open), high: parseFloat(r.high),
     low: parseFloat(r.low),   close: parseFloat(r.close),
@@ -143,7 +144,7 @@ export async function runSignalPipeline(
   if (
     !hasFreshClosedCandles(m5Rows, "M5") ||
     !hasFreshClosedCandles(m30Rows, "M30") ||
-    !hasFreshClosedCandles(h1Rows, "H1") ||
+    !h1IsFresh ||
     !hasFreshClosedCandles(h4Rows, "H4")
   ) {
     return { fired: false, reason: "stale or invalid required multi-timeframe candle data" };
