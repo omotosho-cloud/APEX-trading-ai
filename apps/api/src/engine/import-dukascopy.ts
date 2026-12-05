@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 
 const FOREX_PAIRS: Record<string, string> = {
   // Majors
-  EURUSD: "eurusd", GBPUSD: "gbpusd", USDJPY: "usdjpy",
+  EURUSD: "eurusd", GBPUSD: "gbpusd", XAUUSD: "xauusd", USDJPY: "usdjpy",
   USDCHF: "usdchf", AUDUSD: "audusd", NZDUSD: "nzdusd", USDCAD: "usdcad",
   // Minors
   EURGBP: "eurgbp", EURJPY: "eurjpy", EURCHF: "eurchf",
@@ -84,7 +84,7 @@ async function run() {
   console.log("\n╔══════════════════════════════════════════════╗");
   console.log("║   APEX — Dukascopy Historical Import        ║");
   console.log("╚══════════════════════════════════════════════╝");
-  console.log(`\nFetching H1, H4, D1 | 2020-01-01 → today | 10 forex pairs\n`);
+  console.log(`\nFetching H1, H4, D1 | 2020-01-01 → today | configured forex and metal instruments\n`);
 
   let total = 0;
 
