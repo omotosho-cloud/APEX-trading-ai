@@ -23,13 +23,13 @@ The official package connects to the local terminal through the MT5 Python integ
 From the repository root:
 
 ```powershell
-py apps/api/scripts/mt5_export.py --output C:\\apex-data --symbols XAUUSD EURUSD GBPUSD --timeframes M15 H1 H4 --bars 3000
+py apps/api/scripts/mt5_export.py --output C:\apex-data --symbols XAUUSD EURUSD GBPUSD --timeframes M15 H1 H4 --bars 3000
 ```
 
 If your broker uses a non-standard symbol name and automatic resolution is ambiguous, specify it explicitly:
 
 ```powershell
-py apps/api/scripts/mt5_export.py --output C:\\apex-data --symbol-map XAUUSD=XAUUSD.a --symbol-map EURUSD=EURUSD --symbol-map GBPUSD=GBPUSD
+py apps/api/scripts/mt5_export.py --output C:\apex-data --symbol-map XAUUSD=XAUUSD.a --symbol-map EURUSD=EURUSD --symbol-map GBPUSD=GBPUSD
 ```
 
 The script exports only completed candles (it deliberately skips MT5 bar position 0, which is still forming). It validates chronological ordering and OHLC relationships before writing.
@@ -45,7 +45,7 @@ All candle timestamps and tick timestamps are written as UTC ISO-8601 values. Ke
 
 ## 4. Import into APEX
 
-After the export succeeds, configure `MT5_DATA_PATH=C:\\apex-data` in the API environment and run:
+After the export succeeds, configure `MT5_DATA_PATH=C:\apex-data` in the API environment and run:
 
 ```powershell
 pnpm --filter @apex/api import:mt5
