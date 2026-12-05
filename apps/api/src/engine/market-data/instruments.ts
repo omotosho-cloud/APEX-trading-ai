@@ -3,6 +3,7 @@ export const TWELVE_DATA_SYMBOL: Record<string, string> = {
   // Major pairs
   EURUSD: "EUR/USD",
   GBPUSD: "GBP/USD",
+  XAUUSD: "XAU/USD",
   USDJPY: "USD/JPY",
   USDCHF: "USD/CHF",
   AUDUSD: "AUD/USD",
@@ -43,7 +44,7 @@ export const TWELVE_DATA_INTERVAL: Record<string, string> = {
 
 // ── Dukascopy symbol mapping (for historical import) ──────────────────────────
 export const DUKASCOPY_SYMBOL: Record<string, string> = {
-  EURUSD: "eurusd", GBPUSD: "gbpusd", USDJPY: "usdjpy",
+  EURUSD: "eurusd", GBPUSD: "gbpusd", XAUUSD: "xauusd", USDJPY: "usdjpy",
   USDCHF: "usdchf", AUDUSD: "audusd", USDCAD: "usdcad",
   NZDUSD: "nzdusd", EURGBP: "eurgbp", EURJPY: "eurjpy",
   EURCHF: "eurchf", EURAUD: "euraud", EURCAD: "eurcad",
@@ -55,6 +56,9 @@ export const DUKASCOPY_SYMBOL: Record<string, string> = {
 };
 
 // ── Instrument groups ─────────────────────────────────────────────────────────
+
+// Precious metals are not forex pairs; keep them separate for currency/correlation logic.
+export const METAL_INSTRUMENTS = ["XAUUSD"] as const;
 
 // Major pairs — USD on one side, highest liquidity
 export const MAJOR_PAIRS = [
@@ -87,7 +91,7 @@ export const SYNTHETIC_INSTRUMENTS = [
 ] as const;
 
 // Active instruments — forex only
-export const ALL_INSTRUMENTS = [...FOREX_INSTRUMENTS] as const;
+export const ALL_INSTRUMENTS = [...FOREX_INSTRUMENTS, ...METAL_INSTRUMENTS] as const;
 
 export const ALL_TIMEFRAMES = ["M5", "M15", "M30", "H1", "H4", "D1", "W1"] as const;
 
@@ -116,7 +120,7 @@ export function isSyntheticInstrument(instrument: string): boolean {
 // Which currencies does a forex pair contain?
 export function getPairCurrencies(instrument: string): string[] {
   // Standard 6-char forex symbols: first 3 = base, last 3 = quote
-  if (instrument.length === 6) {
+  if (isForexInstrument(instrument) && instrument.length === 6) {
     return [instrument.slice(0, 3), instrument.slice(3, 6)];
   }
   return [];
