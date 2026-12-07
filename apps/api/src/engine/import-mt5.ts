@@ -47,8 +47,8 @@ type SeriesComparison = {
 };
 
 function parseAndValidateCSV(filepath: string, instrument: string, timeframe: string, expected: ManifestSeries): CandleRow[] {
-  const content = readFileSync(filepath, "utf-8").replace(/^\\uFEFF/, "");
-  const lines = content.split(/\\r?\\n/).filter((line) => line.length > 0);
+  const content = readFileSync(filepath, "utf-8").replace(/^\uFEFF/, "");
+  const lines = content.split(/\r?\n/).filter((line) => line.length > 0);
   if (lines.shift() !== "time,open,high,low,close,volume") throw new Error("Unexpected CSV header.");
 
   const rows: CandleRow[] = [];
