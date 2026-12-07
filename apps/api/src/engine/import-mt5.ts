@@ -140,6 +140,57 @@ async function compareSeries(instrument: string, timeframe: string, rows: Candle
   return { instrument, timeframe, parsed: rows.length, newRows, identical, different };
 }
 
+type DatabaseIntegrityIssue = {
+  time: string;
+  instrument: string;
+  timeframe: string;
+  reasons: string[];
+  values: { open: string; high: string; low: string; close: string; volume: string };
+};
+
+function databaseIntegrityIssues(rows: Array<{
+  time: Date;
+  instrument: string;
+  timeframe: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume: string;
+}>): DatabaseIntegrityIssue[] {
+  const issues: DatabaseIntegrityIssue[] = [];
+  for (const row of rows) {
+    const open = Number(row.open);
+    const high = Number(row.high);
+    const low = Number(row.low);
+    const close = Number(row.close);
+    const volume = Number(row.volume);
+    const reasons: string[] = [];
+
+    if (![open, high, low, close, volume].every(Number.isFinite)) reasons.push("non-finite value");
+    else {
+      if (open <= 0 || high <= 0 || low <= 0 || close <= 0) reasons.push("non-positive OHLC");
+      if (high < Math.max(open, close, low)) reasons.push("high below another OHLC value");
+      if (low > Math.min(open, close, high)) reasons.push("low above another OHLC value");
+      if (volume < 0) reasons.push("negative volume");
+    }
+
+    if (reasons.length) {
+      issues.push({
+        time: row.time.toISOString(),
+        instrument: row.instrument,
+        timeframe: row.timeframe,
+        reasons,
+        values: {
+          open: String(row.open), high: String(row.high), low: String(row.low),
+          close: String(row.close), volume: String(row.volume),
+        },
+      });
+    }
+  }
+  return issues;
+}
+
 async function insertRows(rows: CandleRow[]): Promise<number> {
   const CHUNK = 500;
   let inserted = 0;
@@ -224,6 +275,43 @@ async function run() {
         console.log("    ... " + (comparison.different.length - 3) + " additional differing candles");
       }
     }
+  }
+
+  // Read-only audit of existing database rows in the imported ranges.
+  const integrityRows = await Promise.all(comparisons.map(async (comparison) => {
+    const first = comparison.newRows[0]?.time ??
+      (comparison.different[0] ? new Date(comparison.different[0].time) : null);
+    // Use the manifest's full source range, not just timestamps with differences.
+    const symbol = manifest.symbols[comparison.instrument];
+    const summary = symbol?.series[comparison.timeframe];
+    if (!summary) return [];
+    const csvPath = join(DATA_PATH, summary.file);
+    const sourceRows = parseAndValidateCSV(csvPath, comparison.instrument, comparison.timeframe, summary);
+    return tsdb.select().from(candles).where(and(
+      eq(candles.instrument, comparison.instrument),
+      eq(candles.timeframe, comparison.timeframe),
+      gte(candles.time, sourceRows[0]!.time),
+      lte(candles.time, sourceRows.at(-1)!.time),
+    ));
+  }));
+  const integrityIssues = databaseIntegrityIssues(integrityRows.flat());
+  const issueCounts = new Map<string, number>();
+  for (const issue of integrityIssues) {
+    const key = issue.instrument + " " + issue.timeframe;
+    issueCounts.set(key, (issueCounts.get(key) ?? 0) + 1);
+  }
+  console.log("\\nExisting database integrity audit (read-only): " +
+    integrityIssues.length.toLocaleString() + " invalid candles in overlapping ranges");
+  for (const [series, count] of issueCounts) console.log("  " + series.padEnd(13) + count.toLocaleString() + " invalid");
+  for (const issue of integrityIssues.slice(0, 10)) {
+    console.log("  INVALID " + issue.instrument + " " + issue.timeframe + " " + issue.time +
+      ": " + issue.reasons.join("; ") +
+      " [O=" + issue.values.open + " H=" + issue.values.high +
+      " L=" + issue.values.low + " C=" + issue.values.close +
+      " V=" + issue.values.volume + "]");
+  }
+  if (integrityIssues.length > 10) {
+    console.log("  ... " + (integrityIssues.length - 10).toLocaleString() + " additional invalid database candles");
   }
 
   const parsed = comparisons.reduce((sum, item) => sum + item.parsed, 0);
