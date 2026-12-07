@@ -18,6 +18,7 @@ type PartialCandle = {
   close: number;
   volume: number;
   openTime: Date;
+  lastTickTime: Date;
 };
 
 // Timeframe duration in minutes
@@ -37,8 +38,21 @@ export class CandleAggregator extends EventEmitter {
 
   /**
    * Feed a price tick. Emits "candle" event when a timeframe period closes.
+   * Invalid and out-of-order ticks are ignored to preserve candle chronology.
    */
   tick(instrument: string, price: number, volume: number, tickTime: Date) {
+    if (
+      !instrument ||
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      !Number.isFinite(volume) ||
+      volume < 0 ||
+      !(tickTime instanceof Date) ||
+      !Number.isFinite(tickTime.getTime())
+    ) {
+      return;
+    }
+
     for (const [tf, minutes] of Object.entries(TF_MINUTES)) {
       const key = `${instrument}:${tf}`;
       const periodStart = floorToTimeframe(tickTime, minutes);
@@ -47,12 +61,17 @@ export class CandleAggregator extends EventEmitter {
       if (!existing) {
         this.partials.set(key, {
           open: price, high: price, low: price, close: price,
-          volume, openTime: periodStart,
+          volume, openTime: periodStart, lastTickTime: tickTime,
         });
         continue;
       }
 
-      // New period — emit completed candle, start fresh
+      // Ignore late ticks, including older ticks within the active period.
+      if (tickTime.getTime() < existing.lastTickTime.getTime()) {
+        continue;
+      }
+
+      // New period — emit completed candle, start fresh.
       if (periodStart.getTime() > existing.openTime.getTime()) {
         this.emit("candle", {
           time: existing.openTime,
@@ -67,15 +86,17 @@ export class CandleAggregator extends EventEmitter {
 
         this.partials.set(key, {
           open: price, high: price, low: price, close: price,
-          volume, openTime: periodStart,
+          volume, openTime: periodStart, lastTickTime: tickTime,
         });
-      } else {
-        // Same period — update OHLCV
+      } else if (periodStart.getTime() === existing.openTime.getTime()) {
+        // Same period — update OHLCV in timestamp order.
         existing.high = Math.max(existing.high, price);
         existing.low = Math.min(existing.low, price);
         existing.close = price;
         existing.volume += volume;
+        existing.lastTickTime = tickTime;
       }
+      // A tick belonging to a period before the active candle is ignored.
     }
   }
 }
