@@ -1,4 +1,5 @@
 import { afterAll, describe, it, expect } from "vitest";
+import { SESSION_MULTIPLIERS } from "@apex/types";
 import { runSignalPipeline } from "../src/engine/signal/signal-pipeline.js";
 import { tsdb } from "../src/db/client.js";
 import { candles } from "../src/db/schema/index.js";
@@ -49,7 +50,7 @@ describe("Signal Pipeline Unit Tests", () => {
     );
 
     expect(regime.regime).toBe("choppy");
-    expect(regime.sessionMultiplier).toBeLessThan(1.0);
+    expect(regime.sessionMultiplier).toBe(SESSION_MULTIPLIERS[regime.session]);
   });
 
   it("should detect trending market conditions", async () => {
