@@ -43,7 +43,10 @@ type SeriesComparison = {
   parsed: number;
   newRows: CandleRow[];
   identical: number;
-  different: Array<{ time: string; fields: string[] }>;
+  different: Array<{
+    time: string;
+    differences: Array<{ field: string; database: string; mt5: string }>;
+  }>;
 };
 
 function parseAndValidateCSV(filepath: string, instrument: string, timeframe: string, expected: ManifestSeries): CandleRow[] {
@@ -112,7 +115,10 @@ async function compareSeries(instrument: string, timeframe: string, rows: Candle
   ));
   const byTimestamp = new Map(existing.map((row) => [row.time.toISOString(), row]));
   const newRows: CandleRow[] = [];
-  const different: Array<{ time: string; fields: string[] }> = [];
+  const different: Array<{
+    time: string;
+    differences: Array<{ field: string; database: string; mt5: string }>;
+  }> = [];
   let identical = 0;
 
   for (const row of rows) {
@@ -121,9 +127,14 @@ async function compareSeries(instrument: string, timeframe: string, rows: Candle
       newRows.push(row);
       continue;
     }
-    const fields = (["open", "high", "low", "close", "volume"] as const)
-      .filter((field) => normalized(stored[field]) !== normalized(row[field]));
-    if (fields.length) different.push({ time: row.time.toISOString(), fields });
+    const differences = (["open", "high", "low", "close", "volume"] as const)
+      .filter((field) => normalized(stored[field]) !== normalized(row[field]))
+      .map((field) => ({
+        field,
+        database: String(stored[field]),
+        mt5: String(row[field]),
+      }));
+    if (differences.length) different.push({ time: row.time.toISOString(), differences });
     else identical += 1;
   }
   return { instrument, timeframe, parsed: rows.length, newRows, identical, different };
@@ -184,8 +195,30 @@ async function run() {
         " same=" + comparison.identical.toLocaleString() +
         " different=" + comparison.different.length.toLocaleString(),
       );
+      if (comparison.different.length) {
+        const fieldCounts = new Map<string, number>();
+        for (const conflict of comparison.different) {
+          for (const difference of conflict.differences) {
+            fieldCounts.set(difference.field, (fieldCounts.get(difference.field) ?? 0) + 1);
+          }
+        }
+        console.log(
+          "    Field mismatch counts: " +
+          ["open", "high", "low", "close", "volume"]
+            .filter((field) => fieldCounts.has(field))
+            .map((field) => field + "=" + fieldCounts.get(field))
+            .join(" "),
+        );
+      }
       for (const conflict of comparison.different.slice(0, 3)) {
-        console.log("    DIFFERENCE " + conflict.time + ": " + conflict.fields.join(", "));
+        console.log("    DIFFERENCE " + conflict.time);
+        for (const difference of conflict.differences) {
+          console.log(
+            "      " + difference.field +
+            ": database=" + difference.database +
+            " mt5=" + difference.mt5,
+          );
+        }
       }
       if (comparison.different.length > 3) {
         console.log("    ... " + (comparison.different.length - 3) + " additional differing candles");
