@@ -18,11 +18,15 @@ from typing import Any
 import MetaTrader5 as mt5
 
 TIMEFRAMES = {
+    "M5": mt5.TIMEFRAME_M5,
     "M15": mt5.TIMEFRAME_M15,
+    "M30": mt5.TIMEFRAME_M30,
     "H1": mt5.TIMEFRAME_H1,
     "H4": mt5.TIMEFRAME_H4,
 }
-DEFAULT_SYMBOLS = ("XAUUSD", "EURUSD", "GBPUSD")
+SUPPORTED_SYMBOLS = ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "NZDUSD")
+DEFAULT_SYMBOLS = SUPPORTED_SYMBOLS
+DEFAULT_TIMEFRAMES = ("M5", "M15", "M30", "H1", "H4")
 
 
 def utc_iso(timestamp: int | float) -> str:
@@ -122,10 +126,10 @@ def write_candles(output_dir: Path, target: str, timeframe: str, rates: list[Any
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Read-only MT5 data exporter for APEX")
+    parser = argparse.ArgumentParser(description="Read-only MT5 exporter for APEX's six instruments")
     parser.add_argument("--output", type=Path, default=Path(r"C:\apex-data"))
-    parser.add_argument("--symbols", nargs="+", default=list(DEFAULT_SYMBOLS))
-    parser.add_argument("--timeframes", nargs="+", choices=tuple(TIMEFRAMES), default=["M15", "H1", "H4"])
+    parser.add_argument("--symbols", nargs="+", choices=SUPPORTED_SYMBOLS, default=list(DEFAULT_SYMBOLS))
+    parser.add_argument("--timeframes", nargs="+", choices=tuple(TIMEFRAMES), default=list(DEFAULT_TIMEFRAMES))
     parser.add_argument("--bars", type=int, default=3000, help="Completed candles per symbol/timeframe")
     parser.add_argument("--terminal", type=str, help="Optional path to terminal64.exe")
     parser.add_argument(
@@ -216,10 +220,8 @@ def main() -> int:
             }
 
             for timeframe in args.timeframes:
-                # Position 0 is the still-forming candle. Start at 1 to export closed candles only.
-                rates = mt5.copy_rates_from_pos(
-                    symbol.name, TIMEFRAMES[timeframe], 1, args.bars
-                )
+                # Position 0 is the forming candle. Position 1 is the latest completed candle.
+                rates = mt5.copy_rates_from_pos(symbol.name, TIMEFRAMES[timeframe], 1, args.bars)
                 validated = validate_rates(rates, target, timeframe)
                 summary = write_candles(args.output, target, timeframe, validated)
                 manifest["symbols"][target]["series"][timeframe] = summary
