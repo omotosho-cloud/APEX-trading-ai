@@ -278,22 +278,18 @@ async function run() {
   }
 
   // Read-only audit of existing database rows in the imported ranges.
-  const integrityRows = await Promise.all(comparisons.map(async (comparison) => {
-    const first = comparison.newRows[0]?.time ??
-      (comparison.different[0] ? new Date(comparison.different[0].time) : null);
-    // Use the manifest's full source range, not just timestamps with differences.
-    const symbol = manifest.symbols[comparison.instrument];
-    const summary = symbol?.series[comparison.timeframe];
-    if (!summary) return [];
-    const csvPath = join(DATA_PATH, summary.file);
-    const sourceRows = parseAndValidateCSV(csvPath, comparison.instrument, comparison.timeframe, summary);
-    return tsdb.select().from(candles).where(and(
+  const integrityRows = [];
+  for (const comparison of comparisons) {
+    // Query one series at a time to keep the audit read-only and limit DB load.
+    const summary = manifest.symbols[comparison.instrument]?.series[comparison.timeframe];
+    if (!summary) continue;
+    integrityRows.push(...await tsdb.select().from(candles).where(and(
       eq(candles.instrument, comparison.instrument),
       eq(candles.timeframe, comparison.timeframe),
-      gte(candles.time, sourceRows[0]!.time),
-      lte(candles.time, sourceRows.at(-1)!.time),
-    ));
-  }));
+      gte(candles.time, new Date(summary.first_candle_utc)),
+      lte(candles.time, new Date(summary.last_candle_utc)),
+    )));
+  }
   const integrityIssues = databaseIntegrityIssues(integrityRows.flat());
   const issueCounts = new Map<string, number>();
   for (const issue of integrityIssues) {
