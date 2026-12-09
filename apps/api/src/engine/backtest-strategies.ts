@@ -455,7 +455,7 @@ async function run() {
     // Check data availability
     const sampleBars = await loadBars(inst, "M5", WARMUP_BARS + 10);
     if (sampleBars.length < WARMUP_BARS) {
-      console.log(`  ${inst.padEnd(14)} no M5 data — run: pnpm import:dukascopy (or pnpm import:historical)`);
+      console.log(`  ${inst.padEnd(14)} no M5 data — check the MT5 candle import for this instrument`);
       continue;
     }
 
@@ -504,7 +504,7 @@ async function run() {
   if (allTrades.length === 0) {
     console.log("\n  No trades generated. Import historical forex data first:");
     console.log("  pnpm import:dukascopy   ← imports H1/H4/D1 for all major pairs");
-    console.log("  pnpm import:historical  ← imports M5/M15/M30 via TwelveData\n");
+    console.log("  pnpm import:mt5        ← imports MT5 historical candles\n");
     process.exit(0);
   }
 

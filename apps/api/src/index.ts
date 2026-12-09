@@ -113,17 +113,7 @@ async function bootstrap() {
     console.error("[Workers] Failed to start — Redis may be unavailable:", err);
   }
 
-  // Start real-time market data feed (Binance WebSocket + Twelve Data API)
-  try {
-    const { startRealTimeFeed } = await import("./engine/market-data/feed.js");
 
-    startRealTimeFeed();
-    console.log(
-      "[Feed] Real-time data feed started — Binance WebSocket + Twelve Data API",
-    );
-  } catch (err) {
-    console.error("[Feed] Failed to start real-time feed:", err);
-  }
 }
 
 bootstrap().catch((err) => {
